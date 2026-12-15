@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"reflect"
 	"runtime/debug"
+	"strings"
 )
 
 var (
@@ -40,15 +41,15 @@ func combineErrors(errs ...error) error {
 		return nil
 	}
 
-	var errStr string
+	var errStr strings.Builder
 
 	for _, err := range errs {
 		if err != nil {
-			errStr += err.Error() + "\n"
+			errStr.WriteString(err.Error() + "\n")
 		}
 	}
 
-	return errors.New(errStr)
+	return errors.New(errStr.String())
 }
 
 func newMaxLengthExceededErr(request uint, maxLen int64, index int) error {

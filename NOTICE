@@ -1,0 +1,14 @@
+qjs
+Copyright (c) 2026 igorrius and the igorrius/qjs contributors
+
+This project started as a copy of github.com/fastschema/qjs v0.0.6
+(https://github.com/fastschema/qjs), with its full git history, and is
+maintained separately since. fastschema/qjs is licensed under the MIT
+License; its copyright notice is kept in LICENSE.
+
+qjs.wasm is built from QuickJS-NG (https://github.com/quickjs-ng/quickjs),
+included as the git submodule qjswasm/quickjs and licensed under the MIT
+License by its authors; see qjswasm/quickjs/LICENSE.
+
+qjs.wasm also contains wasi-libc from the WASI SDK
+(https://github.com/WebAssembly/wasi-sdk), under its own licenses.

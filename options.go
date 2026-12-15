@@ -58,10 +58,11 @@ type EvalOption struct {
 	bytecodeLen int
 	flags       uint64
 
-	// QuickJS value handles for memory management
-	fileValue     *Value
-	codeValue     *Value
-	byteCodeValue *Value
+	// C memory the option holds while it is evaluated; Free releases it.
+	fileValue     *Handle
+	codeValue     *Handle
+	byteCodeValue *Handle
+	optionValue   *Handle
 }
 
 // EvalOptionFunc configures evaluation behavior using functional option pattern.
@@ -181,7 +182,7 @@ func (o *EvalOption) Handle() (handle uint64) {
 	}
 
 	if o.bytecode != nil {
-		o.byteCodeValue = o.c.NewBytes(o.bytecode)
+		o.byteCodeValue = o.c.runtime.NewBytesHandle(o.bytecode)
 		byteCodeHandle = o.byteCodeValue.Raw()
 	}
 
@@ -195,23 +196,18 @@ func (o *EvalOption) Handle() (handle uint64) {
 		o.flags,
 	)
 
+	o.optionValue = NewHandle(o.c.runtime, option.Raw())
+
 	return option.Raw()
 }
 
 // Free releases QuickJS value handles to prevent memory leaks.
 // Must be called after Handle() to clean up WASM memory.
 func (o *EvalOption) Free() {
-	if o.fileValue.Raw() != 0 {
-		o.c.Call("JS_FreeValue", o.c.Raw(), o.fileValue.Raw())
-	}
-
-	if o.codeValue != nil && o.codeValue.Raw() != 0 {
-		o.c.Call("JS_FreeValue", o.c.Raw(), o.codeValue.Raw())
-	}
-
-	if o.byteCodeValue != nil && o.byteCodeValue.Raw() != 0 {
-		o.c.Call("JS_FreeValue", o.c.Raw(), o.byteCodeValue.Raw())
-	}
+	o.fileValue.Free()
+	o.codeValue.Free()
+	o.byteCodeValue.Free()
+	o.optionValue.Free()
 }
 
 func getRuntimeOption(registry *ProxyRegistry, options ...Option) (option Option, err error) {

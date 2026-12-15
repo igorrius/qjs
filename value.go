@@ -56,6 +56,10 @@ func (t *This) Context() *Context {
 	return t.context
 }
 
+// Args returns the call's arguments. Each is a reference of its own that the
+// function owns: Free it when done with it, or hand it on to something that
+// takes ownership (SetProperty, a container). The library never frees them,
+// so a function that neither frees nor hands them on leaks them.
 func (t *This) Args() []*Value {
 	return t.args
 }
@@ -276,23 +280,32 @@ func (v *Value) GetProperty(name *Value) *Value {
 	return v.Call("JS_GetProperty", v.Ctx(), v.Raw(), atom.Raw())
 }
 
+// SetProperty takes ownership of val, as QuickJS does: do not Free val
+// afterwards (Clone it first to keep using it). name stays the caller's.
 func (v *Value) SetProperty(name, val *Value) {
 	atom := v.Call("JS_ValueToAtom", v.Ctx(), name.Raw())
+	defer v.context.Call("JS_FreeAtom", v.Ctx(), atom.Raw())
+
 	v.Call("JS_SetProperty", v.Ctx(), v.Raw(), atom.Raw(), val.Raw())
 }
 
 // GetPropertyStr returns the value of the property with the given name.
 func (v *Value) GetPropertyStr(name string) *Value {
 	nameVal := v.context.NewStringHandle(name)
-	defer v.context.FreeHandle(nameVal.Raw())
+	defer nameVal.Free()
 
 	return v.Call("JS_GetPropertyStr", v.Ctx(), v.Raw(), nameVal.Raw())
 }
 
 // SetPropertyStr sets the value of the property with the given name.
+//
+// SetPropertyStr takes ownership of val, as QuickJS does: do not Free val
+// afterwards (Clone it first to keep using it).
 func (v *Value) SetPropertyStr(name string, val *Value) {
 	if val != nil {
 		nameVal := v.context.NewStringHandle(name)
+		defer nameVal.Free()
+
 		v.Call("JS_SetPropertyStr", v.Ctx(), v.Raw(), nameVal.Raw(), val.Raw())
 	}
 }
@@ -357,6 +370,9 @@ func (v *Value) InvokeJS(fname string, args ...*Value) (*Value, error) {
 }
 
 // SetPropertyIndex sets the value of the property with the given index.
+//
+// SetPropertyIndex takes ownership of val, as QuickJS does: do not Free val
+// afterwards (Clone it first to keep using it).
 func (v *Value) SetPropertyIndex(index int64, val *Value) {
 	v.Call("JS_SetPropertyUint32", v.Ctx(), v.Raw(), uint64(index), val.Raw())
 }

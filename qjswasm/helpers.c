@@ -271,7 +271,7 @@ bool QJS_IsException(JSValue val)
 
 bool QJS_IsError(JSContext *ctx, JSValue val)
 {
-    return JS_IsError(ctx, val);
+    return JS_IsError(val);
 }
 
 bool QJS_IsUninitialized(JSValue val)
@@ -346,30 +346,36 @@ bool QJS_IsArray(JSValue v)
     return JS_IsArray(v);
 }
 
-/**
- * Converts a JSValue to a C string and returns a packed uint64_t value
- * containing both the string's memory address (high 32 bits) and length (low 32 bits).
- * NOTE: The caller must free the string memory after use with JS_FreeCString().
+/*
+ * qjs_pack_string copies len bytes of str into one malloc'd block owned by
+ * the caller: an 8-byte header that packs the address of the copy (high 32
+ * bits) and its length (low 32 bits), then the bytes and a NUL. Go reads the
+ * header and frees the block with one free(), so nothing of the string stays
+ * behind in WASM memory and nothing is freed before Go has read it.
  * NOTE: This assumes a 32-bit memory model (as in WebAssembly 1.0).
  */
+static uint64_t *qjs_pack_string(const char *str, size_t len)
+{
+    uint8_t *block = malloc(sizeof(uint64_t) + len + 1);
+    if (!block)
+        return NULL;
+    char *dst = (char *)(block + sizeof(uint64_t));
+    memcpy(dst, str, len);
+    dst[len] = '\0';
+    uint64_t *result = (uint64_t *)block;
+    *result = ((uint64_t)(uintptr_t)dst << 32) | (uint32_t)len;
+    return result;
+}
+
+/* QJS_ToCString returns val as a string packed by qjs_pack_string. */
 uint64_t *QJS_ToCString(JSContext *ctx, JSValueConst val)
 {
-    const char *str = JS_ToCString(ctx, val);
+    size_t len;
+    const char *str = JS_ToCStringLen(ctx, &len, val);
     if (!str)
-    {
         return NULL;
-    }
-
-    size_t len = strlen(str);
-    uint64_t *result = malloc(sizeof(uint64_t));
-    if (!result)
-    {
-        JS_FreeCString(ctx, str);
-        return NULL; // Allocation failure
-    }
-
-    // Store the address of the string in the high 32 bits and the length in the low 32 bits
-    *result = ((uint64_t)(uintptr_t)str << 32) | (uint32_t)len;
+    uint64_t *result = qjs_pack_string(str, len);
+    JS_FreeCString(ctx, str);
     return result;
 }
 
@@ -491,28 +497,14 @@ JSValue QJS_NewFloat64(JSContext *ctx, uint64_t bits)
     return JS_NewFloat64(ctx, val);
 }
 
-/**
- * Converts a JSAtom to a C string and returns a packed uint64_t value
- * containing both the string's memory address (high 32 bits) and length (low 32 bits).
- * NOTE: The caller must free the string memory after use.
- */
+/* QJS_AtomToCString returns atom as a string packed by qjs_pack_string. */
 uint64_t *QJS_AtomToCString(JSContext *ctx, JSAtom atom)
 {
     const char *str = JS_AtomToCString(ctx, atom);
     if (!str)
-    {
         return NULL;
-    }
-
-    size_t len = strlen(str);
-    uint64_t *result = malloc(sizeof(uint64_t));
-    if (!result)
-    {
-        JS_FreeCString(ctx, str);
-        return NULL; // Allocation failure
-    }
-    // Store the address of the string in the high 32 bits and the length in the low 32 bits
-    *result = ((uint64_t)(uintptr_t)str << 32) | (uint32_t)len;
+    uint64_t *result = qjs_pack_string(str, strlen(str));
+    JS_FreeCString(ctx, str);
     return result;
 }
 
@@ -580,30 +572,18 @@ uint64_t *QJS_GetArrayBuffer(JSContext *ctx, JSValue obj)
     return result;
 }
 
+/* QJS_JSONStringify returns JSON.stringify(v) as a string packed by
+ * qjs_pack_string ("undefined" when it gives no string), or NULL if it threw. */
 uint64_t *QJS_JSONStringify(JSContext *ctx, JSValue v)
 {
     JSValue ref = JS_JSONStringify(ctx, v, JS_NewNull(), JS_NewNull());
-    const char *ptr = JS_ToCString(ctx, ref);
-
-    if (!ptr)
-    {
-        JS_FreeValue(ctx, ref);
-        return NULL;
-    }
-
-    size_t len = strlen(ptr);
-    uint64_t *result = malloc(sizeof(uint64_t));
-    if (!result)
-    {
-        JS_FreeValue(ctx, ref);
-        JS_FreeCString(ctx, ptr);
-        return NULL; // Allocation failure
-    }
-
-    // Store the address of the string in the high 32 bits and the length in the low 32 bits
-    *result = ((uint64_t)(uintptr_t)ptr << 32) | (uint32_t)len;
+    size_t len;
+    const char *str = JS_ToCStringLen(ctx, &len, ref);
     JS_FreeValue(ctx, ref);
-    JS_FreeCString(ctx, ptr);
+    if (!str)
+        return NULL;
+    uint64_t *result = qjs_pack_string(str, len);
+    JS_FreeCString(ctx, str);
     return result;
 }
 

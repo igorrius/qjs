@@ -221,3 +221,11 @@ func (h *Handle) Bytes() []byte {
 
 	return result
 }
+
+// markFreed records that C freed the memory behind the handle itself, so
+// Free must not free it again.
+func (h *Handle) markFreed() {
+	if h != nil {
+		atomic.StoreInt32(&h.freed, 1)
+	}
+}

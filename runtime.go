@@ -161,6 +161,10 @@ func (r *Runtime) Raw() uint64 {
 
 // FreeQJSRuntime frees the QJS runtime.
 func (r *Runtime) FreeQJSRuntime() {
+	if r.handle == nil || r.handle.IsFreed() {
+		panic(errors.New("failed to free QJS runtime: already freed"))
+	}
+
 	defer func() {
 		err := AnyToError(recover())
 		if err != nil {
@@ -169,6 +173,7 @@ func (r *Runtime) FreeQJSRuntime() {
 	}()
 
 	r.Call("QJS_Free", r.handle.raw)
+	r.handle.markFreed()
 }
 
 // Mem returns the WebAssembly memory interface for this runtime.
@@ -188,7 +193,7 @@ func (r *Runtime) Close() {
 	}
 
 	// Free QJS runtime handle
-	if r.handle != nil {
+	if r.handle != nil && !r.handle.IsFreed() {
 		r.FreeQJSRuntime()
 		r.handle = nil
 	}

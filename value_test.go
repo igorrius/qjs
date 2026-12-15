@@ -7,7 +7,7 @@ import (
 	"testing"
 	"unsafe"
 
-	"github.com/fastschema/qjs"
+	"github.com/igorrius/qjs"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -435,7 +435,7 @@ func TestValuePropertyOperations(t *testing.T) {
 		defer obj.Free()
 
 		val := ctx.NewString("value")
-		defer val.Free()
+		// the setter below takes ownership of val
 
 		obj.SetPropertyStr("prop", val)
 
@@ -453,7 +453,7 @@ func TestValuePropertyOperations(t *testing.T) {
 		defer key.Free()
 
 		val := ctx.NewString("value")
-		defer val.Free()
+		// the setter below takes ownership of val
 
 		obj.SetProperty(key, val)
 
@@ -468,7 +468,7 @@ func TestValuePropertyOperations(t *testing.T) {
 		defer arr.Free()
 
 		val := ctx.NewString("value")
-		defer val.Free()
+		// the setter below takes ownership of val
 
 		arr.SetPropertyIndex(0, val)
 
@@ -483,7 +483,7 @@ func TestValuePropertyOperations(t *testing.T) {
 		defer obj.Free()
 
 		val := ctx.NewString("value")
-		defer val.Free()
+		// the setter below takes ownership of val
 
 		obj.SetPropertyStr("prop", val)
 
@@ -504,7 +504,7 @@ func TestValuePropertyOperations(t *testing.T) {
 		defer obj.Free()
 
 		val := ctx.NewString("value")
-		defer val.Free()
+		// the setter below takes ownership of val
 
 		obj.SetPropertyStr("prop", val)
 		assert.True(t, obj.HasProperty("prop"))

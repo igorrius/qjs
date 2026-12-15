@@ -1,0 +1,93 @@
+name: update-quickjs
+
+# Once a week: is there a newer QuickJS-NG release than the one qjs.wasm is
+# built from? If so, build it, run the tests and open a PR with the new
+# submodule and qjs.wasm (or an issue, if it doesn't build or pass). Nothing
+# merges by itself: a person merges the PR.
+on:
+  schedule:
+    - cron: "17 5 * * 1" # Mondays 05:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write # push the update branch
+  pull-requests: write # open the PR
+  issues: write # report a release that doesn't build or pass
+  actions: write # start CI on the PR (a PR opened by this token starts none)
+
+concurrency:
+  group: update-quickjs
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+
+      - name: Compare with the latest QuickJS-NG release
+        id: v
+        run: |
+          latest=$(git ls-remote --tags --refs https://github.com/quickjs-ng/quickjs 'v*' | sed 's#.*/##' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          git -C qjswasm/quickjs fetch --quiet --depth 1 origin tag "$latest"
+          current=$(git -C qjswasm/quickjs describe --tags --exact-match HEAD 2>/dev/null || echo unknown)
+          branch="quickjs-ng/$latest"
+          echo "latest=$latest current=$current"
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
+          echo "current=$current" >> "$GITHUB_OUTPUT"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          if [ "$latest" = "$current" ] || [ "$(printf '%s\n%s\n' "$current" "$latest" | sort -V | tail -1)" = "$current" ]; then
+            echo "up to date"; echo "new=false" >> "$GITHUB_OUTPUT"
+          elif git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            echo "$branch already exists: its PR is waiting"; echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Move the submodule to ${{ steps.v.outputs.latest }}
+        if: steps.v.outputs.new == 'true'
+        run: git -C qjswasm/quickjs checkout --quiet "${{ steps.v.outputs.latest }}"
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: steps.v.outputs.new == 'true'
+        with:
+          go-version-file: go.mod
+
+      - name: Build qjs.wasm
+        id: build
+        if: steps.v.outputs.new == 'true'
+        continue-on-error: true
+        run: scripts/build-wasm.sh
+
+      - name: Test
+        id: test
+        if: steps.v.outputs.new == 'true' && steps.build.outcome == 'success'
+        continue-on-error: true
+        run: go test -count=1 ./...
+
+      - name: Open the PR
+        if: steps.v.outputs.new == 'true' && steps.build.outcome == 'success' && steps.test.outcome == 'success'
+        run: |
+          latest=${{ steps.v.outputs.latest }}
+          branch=${{ steps.v.outputs.branch }}
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add qjswasm/quickjs qjs.wasm
+          git commit -m "QuickJS-NG $latest" -m "Submodule ${{ steps.v.outputs.current }} -> $latest, qjs.wasm rebuilt by scripts/build-wasm.sh; tests pass."
+          git push origin "$branch"
+          gh pr create --base main --head "$branch" --title "QuickJS-NG $latest" --body "QuickJS-NG [$latest](https://github.com/quickjs-ng/quickjs/releases/tag/$latest) is out (we were on ${{ steps.v.outputs.current }}). This moves the submodule and commits qjs.wasm rebuilt from it; the tests passed in [the update run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID). CI and the wasm check run on this PR too. Read the [release notes](https://github.com/quickjs-ng/quickjs/releases/tag/$latest) before merging."
+          gh workflow run ci.yml --ref "$branch"
+          gh workflow run wasm.yml --ref "$branch"
+
+      - name: Report a release that doesn't build or pass
+        if: steps.v.outputs.new == 'true' && (steps.build.outcome == 'failure' || steps.test.outcome == 'failure')
+        run: |
+          title="QuickJS-NG ${{ steps.v.outputs.latest }} doesn't build or pass the tests"
+          if [ -z "$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[].number')" ]; then
+            gh issue create --title "$title" --body "The weekly update tried QuickJS-NG ${{ steps.v.outputs.latest }} (we are on ${{ steps.v.outputs.current }}): build ${{ steps.build.outcome }}, tests ${{ steps.test.outcome }}. See [the run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID). The C glue in qjswasm/ probably needs a change for the new API."
+          fi

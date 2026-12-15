@@ -8,7 +8,7 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/fastschema/qjs"
+	"github.com/igorrius/qjs"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

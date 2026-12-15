@@ -1,0 +1,34 @@
+name: wasm
+
+# qjs.wasm is committed, so the Go build never needs C. This job rebuilds it
+# from the sources whenever they or the binary change and fails unless the
+# committed file is byte for byte what they build: nobody can slip in a
+# binary that is not the QuickJS-NG and glue code in this repository.
+on:
+  push:
+    branches: [main]
+    paths: [qjs.wasm, qjswasm/**, .gitmodules, scripts/build-wasm.sh, .github/workflows/wasm.yml]
+  pull_request:
+    paths: [qjs.wasm, qjswasm/**, .gitmodules, scripts/build-wasm.sh, .github/workflows/wasm.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  wasm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+      - name: Build qjs.wasm from source
+        run: scripts/build-wasm.sh "$RUNNER_TEMP/qjs.wasm"
+      - name: Compare with the committed qjs.wasm
+        run: |
+          if ! cmp -s qjs.wasm "$RUNNER_TEMP/qjs.wasm"; then
+            echo "::error::qjs.wasm does not match what the sources build; run scripts/build-wasm.sh and commit the result"
+            sha256sum qjs.wasm "$RUNNER_TEMP/qjs.wasm"
+            exit 1
+          fi

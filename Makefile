@@ -1,44 +1,14 @@
-.PHONY: build build-debug clean
+.PHONY: wasm test lint
 
-build:
-		@echo "Configuring and building qjs..."
-		cd qjswasm/quickjs && \
-		rm -rf build && \
-		cmake -B build \
-				-DQJS_BUILD_LIBC=ON \
-				-DQJS_BUILD_CLI_WITH_MIMALLOC=OFF \
-				-DCMAKE_TOOLCHAIN_FILE=/opt/wasi-sdk/share/cmake/wasi-sdk.cmake \
-				-DCMAKE_PROJECT_INCLUDE=../qjswasm.cmake
-		@echo "Building qjs target..."
-		make -C qjswasm/quickjs/build qjswasm -j$(nproc)
-		@echo "Copying build/qjswasm to top-level as qjs.wasm..."
-		cp qjswasm/quickjs/build/qjswasm qjs.wasm
-
-		wasm-opt -O3 qjs.wasm -o qjs.wasm
-
-build-debug:
-		@echo "Configuring and building qjs with runtime address debug..."
-		cd qjswasm/quickjs && \
-		rm -rf build && \
-		cmake -B build \
-				-DQJS_BUILD_LIBC=ON \
-				-DQJS_BUILD_CLI_WITH_MIMALLOC=OFF \
-				-DQJS_DEBUG_RUNTIME_ADDRESS=ON \
-				-DCMAKE_TOOLCHAIN_FILE=/opt/wasi-sdk/share/cmake/wasi-sdk.cmake \
-				-DCMAKE_PROJECT_INCLUDE=../qjswasm.cmake
-		@echo "Building qjs target..."
-		make -C qjswasm/quickjs/build qjswasm -j$(nproc)
-		@echo "Copying build/qjswasm to top-level as qjs.wasm..."
-		cp qjswasm/quickjs/build/qjswasm qjs.wasm
-
-		wasm-opt -O3 qjs.wasm -o qjs.wasm
-
-clean:
-	@echo "Cleaning build directory..."
-	cd quickjs && rm -rf build
+# Rebuild qjs.wasm from the QuickJS-NG submodule and qjswasm/ (needs cmake,
+# make, curl; the WASI SDK and binaryen are fetched and checked by the script).
+wasm:
+	git submodule update --init
+	scripts/build-wasm.sh
 
 test:
-	./test.sh
+	go test -race -count=1 ./...
 
 lint:
+	go vet ./...
 	golangci-lint run

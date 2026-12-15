@@ -1,81 +1,29 @@
-# QJS - JavaScript in Go with QuickJS and Wazero
+# qjs: QuickJS-NG for Go, without cgo
 
-<p align="center">
-  <a href="https://pkg.go.dev/github.com/fastschema/qjs#section-readme" target="_blank" rel="noopener">
-    <img src="https://img.shields.io/badge/go.dev-reference-blue?logo=go&logoColor=white" alt="Go.Dev reference" />
-  </a>
-  <a href="https://goreportcard.com/report/github.com/fastschema/qjs" target="_blank" rel="noopener">
-    <img src="https://goreportcard.com/badge/github.com/fastschema/qjs" alt="go report card" />
-  </a>
-  <a href="https://codecov.io/gh/fastschema/qjs/branch/master" >
-    <img src="https://codecov.io/gh/fastschema/qjs/branch/master/graph/badge.svg?token=yluqOtL5z0"/>
-  </a>
-  <a href="https://github.com/fastschema/qjs/actions" target="_blank" rel="noopener">
-    <img src="https://github.com/fastschema/qjs/actions/workflows/ci.yml/badge.svg" alt="test status" />
-  </a>
-  <a href="https://opensource.org/licenses/MIT" target="_blank" rel="noopener">
-    <img src="https://img.shields.io/badge/license-MIT-brightgreen.svg" alt="MIT license" />
-  </a>
-</p>
-<p align="center">
-	<a href="https://app.fossa.com/projects/git%2Bgithub.com%2Ffastschema%2Fqjs?ref=badge_shield&issueType=license" alt="FOSSA Status">
-		<img src="https://app.fossa.com/api/projects/git%2Bgithub.com%2Ffastschema%2Fqjs.svg?type=shield&issueType=license"/>
-	</a>
-	<a href="https://app.fossa.com/projects/git%2Bgithub.com%2Ffastschema%2Fqjs?ref=badge_shield&issueType=security" alt="FOSSA Status">
-		<img src="https://app.fossa.com/api/projects/git%2Bgithub.com%2Ffastschema%2Fqjs.svg?type=shield&issueType=security"/>
-	</a>
-</p>
+[![Go Reference](https://pkg.go.dev/badge/github.com/igorrius/qjs.svg)](https://pkg.go.dev/github.com/igorrius/qjs)
+[![ci](https://github.com/igorrius/qjs/actions/workflows/ci.yml/badge.svg)](https://github.com/igorrius/qjs/actions/workflows/ci.yml)
+[![MIT license](https://img.shields.io/badge/license-MIT-brightgreen.svg)](LICENSE)
 
-QJS is a CGO-Free, modern, secure JavaScript runtime for Go applications, built on the powerful QuickJS engine and Wazero WebAssembly runtime.
+qjs runs JavaScript in Go programs with [QuickJS-NG](https://github.com/quickjs-ng/quickjs), compiled to WebAssembly and run by [wazero](https://wazero.io/). Programs that use it need no C compiler and no cgo: the engine ships as `qjs.wasm`, embedded in the Go package.
 
-QJS allows you to run JavaScript code safely and efficiently, with full support for ES2023 features, async/await, and Go-JS interoperability.
+- **Current QuickJS-NG.** The engine is QuickJS-NG **v0.18.0**. Every week a job checks for a new release, builds and tests it, and opens a PR with it.
+- **A sandbox with a hard edge.** Scripts run in their own WebAssembly memory, with no file system, network or process unless the host hands one over, and with memory, stack and time limits.
+- **No leaks across the boundary.** Every string that crosses between Go and JavaScript is freed on the side that made it; a test holds that line (see [Memory](#memory)).
+- **The binary is what the sources build.** `qjs.wasm` is reproducible byte for byte, and CI rebuilds it and compares on every change to it or its sources.
 
-## Features
+qjs started as a copy of [fastschema/qjs](https://github.com/fastschema/qjs) v0.0.6, with its full history, and keeps its API. It is maintained separately: the original has had no release since October 2025, embeds QuickJS-NG 0.10.1, and leaks a copy of every string that crosses the boundary. See [What changed from fastschema/qjs](#what-changed-from-fastschemaqjs).
 
-- **JavaScript ES6+ Support**: Full ES2023 compatibility via QuickJS (NG fork).
-- **WebAssembly Execution**: Secure, sandboxed runtime using Wazero.
-- **Go-JS Interoperability**: Seamless data conversion between Go and JavaScript.
-- **ProxyValue Support**: Zero-copy sharing of Go values with JavaScript via lightweight proxies.
-- **Function Binding**: Expose Go functions to JavaScript and vice versa.
-- **Async/Await**: Full support for asynchronous JavaScript execution.
-- **Memory Safety**: Memory-safe execution environment with configurable limits.
-- **No CGO Dependencies**: Pure Go implementation with WebAssembly.
+## Installation
 
-## Benchmarks
+```bash
+go get github.com/igorrius/qjs
+```
 
-### Factorial Calculation
+```go
+import "github.com/igorrius/qjs"
+```
 
-Computing factorial(10) 1,000,000 times
-
-| Iteration | GOJA | ModerncQuickJS | QJS |
-| --- | --- | --- | --- |
-| 1 | 1.128s | 1.897s | 737.635ms |
-| 2 | 1.134s | 1.936s | 742.670ms |
-| 3 | 1.123s | 1.898s | 738.737ms |
-| 4 | 1.120s | 1.900s | 754.692ms |
-| 5 | 1.132s | 1.918s | 756.924ms |
-| Average | 1.127s | 1.910s | **746.132ms** |
-| Total | 5.637s | 9.549s | **3.731s** |
-| Speed | 1.51x | 2.56x | 1.00x |
-
-*Benchmarks run on AMD Ryzen 7 7840HS, 32GB RAM, Linux*
-
-### AreWeFastYet V8-V7
-
-| Metric | GOJA | ModerncQuickJS | QJS |
-| --- | --- | --- | --- |
-| Richards | 345 | 189 | **434** |
-| DeltaBlue | 411 | 205 | **451** |
-| Crypto | 203 | 305 | **393** |
-| RayTrace | 404 | 347 | **488** |
-| EarleyBoyer | 779 | 531 | **852** |
-| RegExp | **381** | 145 | 142 |
-| Splay | 1289 | 856 | **1408** |
-| NavierStokes | 324 | 436 | **588** |
-| Score (version 7) | 442 | 323 | **498** |
-| Duration (seconds) | 78.349s | 97.240s | **72.004s** |
-
-*Benchmarks run on AMD Ryzen 7 7840HS, 32GB RAM, Linux*
+Go 1.25 or newer.
 
 ## Example Usage
 
@@ -145,7 +93,7 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/fastschema/qjs"
+	"github.com/igorrius/qjs"
 )
 
 func must[T any](val T, err error) T {
@@ -490,7 +438,7 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/fastschema/qjs"
+	"github.com/igorrius/qjs"
 )
 
 type Post struct {
@@ -577,7 +525,7 @@ import (
 	"log"
 	"sync"
 
-	"github.com/fastschema/qjs"
+	"github.com/igorrius/qjs"
 )
 
 func main() {
@@ -631,224 +579,46 @@ func main() {
 }
 ```
 
-## Installation
+## Memory
+
+A runtime's WebAssembly memory only grows, so anything left behind in it stays until the runtime is closed. The rules:
+
+- **Values you get, you free.** Every `*Value` a call returns (`Eval`, `Invoke`, `GetPropertyStr`, `NewString`, ...) is yours: call `Free` when done.
+- **Setters take ownership.** `SetProperty`, `SetPropertyStr` and `SetPropertyIndex` take the value, as QuickJS does: don't `Free` it afterwards (`Clone` it first to keep using it). `Map.Set`, `Set.Add` and `Array.Push` don't: free your value as usual.
+- **A Go function owns its arguments.** Each value in `this.Args()` is a reference of its own: `Free` it when done, or hand it to something that takes ownership. The library never frees them, because a function may keep them.
+- **Strings are the library's job.** Strings passed in (code, names, JSON) and read out (`String`, `JSONStringify`) are copied and freed by qjs itself.
+
+`TestStringsDoNotLeak` runs 200 rounds of 32 KiB strings through every one of these paths and fails if the memory grows by more than 1 MiB.
+
+## QuickJS-NG updates
+
+`qjswasm/quickjs` is a git submodule pinned to a QuickJS-NG release tag, and `qjs.wasm` is built from it and the glue code in `qjswasm/`.
+
+- Every Monday the [update-quickjs](.github/workflows/update-quickjs.yml) workflow compares the submodule with the latest QuickJS-NG release. If there is a newer one, it builds `qjs.wasm`, runs the tests and opens a PR; if the build or the tests fail, it opens an issue instead. A person merges the PR.
+- The [wasm](.github/workflows/wasm.yml) workflow rebuilds `qjs.wasm` whenever it or its sources change and fails unless the committed file is exactly what they build.
+- Projects that use qjs only `go get` a new version: no C anywhere in their builds.
+
+## Building qjs.wasm
+
+Only needed to change the engine or the glue code. Linux x86_64 with `cmake`, `make` and `curl`:
 
 ```bash
-go get github.com/fastschema/qjs
-```
-
-
-```go
-import "github.com/fastschema/qjs"
-```
-
-**Compatible with Go 1.22.0+**
-
-## Architecture
-
-```
-┌─────────────┐      ┌─────────────┐      ┌─────────────┐
-│   Your Go   │      │   Wazero    │      │   QuickJS   │
-│ Application │ ---> │ WebAssembly │ ---> │ JavaScript  │
-│             │      │  Runtime    │      │   Engine    │
-└─────────────┘      └─────────────┘      └─────────────┘
-       ^                    ^                     ^
-       │                    │                     │
-   Structured           Sandboxed              ES2023
-      Data              Execution            JavaScript
-       │                    │                     │
-       └────────────────────┴─────────────────────┘
-                           QJS
-```
-
-## API Reference
-
-### Core Types
-
-| Type | Description |
-|------|-------------|
-| `Runtime` | Main JavaScript runtime instance |
-| `Context` | JavaScript execution context |
-| `Value` | JavaScript value wrapper |
-| `Pool` | Runtime pool for performance |
-| `ProxyRegistry` | Thread-safe registry for ProxyValue objects |
-
-### Key Methods
-
-```go
-// Runtime Management
-rt, err := qjs.New(options...)           // Create runtime
-rt.Close()                               // Cleanup runtime
-ctx.Eval(filename, code, flags...)        // Execute JavaScript
-rt.Load(filename, code)                  // Load module
-rt.Compile(filename, code)               // Compile to bytecode
-...
-
-// Context Operations  
-ctx := ctx                      // Get context
-ctx.Global()                             // Access global object
-ctx.SetFunc(name, fn)                    // Bind Go function
-ctx.SetAsyncFunc(name, fn)               // Bind async function
-ctx.NewString(s)                         // Create JS string
-ctx.NewObject()                          // Create JS object
-ctx.NewProxyValue(v)                     // Create ProxyValue from Go value
-...
-
-// Value Operations
-value.String()                           // Convert to Go string
-value.Int32()                            // Convert to Go int32
-value.Bool()                             // Convert to Go bool
-value.GetPropertyStr(name)               // Get object property
-value.SetPropertyStr(name, val)          // Set object property
-value.IsQJSProxyValue()                  // Check if value is a ProxyValue
-value.Free()                             // Release memory
-...
-
-// ProxyValue Operations
-qjs.JsValueToGo[T](value)               // Extract Go value from ProxyValue
-qjs.ToJSValue(ctx, goValue)             // Convert Go value to JS (auto-detects ProxyValue need)
-...
-```
-
-### Configuration Options
-
-```go
-type Option struct {
-    CWD                string  // Working directory
-    MaxStackSize       int     // Stack size limit
-    MemoryLimit        int     // Memory usage limit  
-    MaxExecutionTime   int     // Execution timeout
-    GCThreshold        int     // GC trigger threshold
-    CacheDir           string  // Compilation cache directory
-}
-```
-
-## Performance & Security
-
-**Optimization Tips:**
-1. Use runtime pools for concurrent applications.
-2. Compile frequently-used scripts to bytecode.
-3. Use ProxyValue for large objects or shared state to avoid serialization overhead.
-4. Minimize small object conversions between Go and JS - prefer ProxyValue for complex types.
-5. Set appropriate memory limits.
-
-**Security**
-
-- **Complete filesystem isolation** (unless explicitly configured).
-- **No network access** from JavaScript (unless explicitly allowed).
-- **Memory safe** - no buffer overflows.
-- **No CGO attack surface**.
-- **Deterministic resource cleanup**.
-
-### Memory Management
-
-**Critical Rules:**
-- Always call `result.Free()` on JavaScript values.
-- Always call `rt.Close()` when done with runtime.
-- Don't free functions registered to global object.
-- Don't free object properties directly – free the entire object.
-
-```go
-// Correct pattern
-result, err := ctx.Eval("script.js", code)
-if err != nil {
-  return err
-}
-
-// Always free values
-defer result.Free()
-```
-
-**Choose QJS when you need:**
-- Secure modern JavaScript features.
-- Single dependency (Wazero), no CGO.
-- Supports plugin systems and user-generated code.
-- Compliant with strict security requirements.
-- High performance with low memory footprint.
-
-## Building from Source
-
-### Prerequisites
-
-- Go 1.23.0+
-- WASI SDK (for WebAssembly compilation)
-- CMake 3.16+
-- Make
-
-### Quick Build
-
-**Development Setup:**
-
-```bash
-# Clone with submodules
-git clone --recursive https://github.com/fastschema/qjs.git
+git clone --recursive https://github.com/igorrius/qjs.git
 cd qjs
-
-# Install WASI SDK (Linux/macOS)
-curl -L https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-20/wasi-sdk-20.0-linux.tar.gz | tar xz
-sudo mv wasi-sdk-20.0 /opt/wasi-sdk
-
-# Build WebAssembly module
-make build
-
-# Run tests
-go test ./...
+make wasm   # scripts/build-wasm.sh: fetches the pinned WASI SDK and binaryen, checks their SHA-256, builds qjs.wasm
+make test
 ```
 
-**Code Standards:**
-- Follow standard Go conventions (`gofmt`, `golangci-lint`).
-- Add tests for new features.
-- Update documentation for API changes.
-- Keep commit messages clear and descriptive.
+## What changed from fastschema/qjs
 
-## Contributing
-
-We'd love your help making QJS better! Here's how:
-
-1. **Found a bug?** [Open an issue](https://github.com/fastschema/qjs/issues).
-2. **Want a feature?** Start a discussion.
-3. **Ready to code?** Fork, branch, test, and submit a PR.
-4. **Review PRs** - help review and test contributions.
-5. **Star the repo** - it helps us grow!
-
-## Support & Community
-
-- **Documentation**: [GoDoc](https://godoc.org/github.com/fastschema/qjs)
-- **Issues**: [GitHub Issues](https://github.com/fastschema/qjs/issues)
-- **Discussions**: [GitHub Discussions](https://github.com/fastschema/qjs/discussions)
-
-**Getting Help:**
-1. Check existing issues and documentation.
-2. Create a minimal reproduction case.
-3. Include Go version, OS, and QJS version.
-4. Be specific about expected vs actual behavior.
-
-## Roadmap
-Planned features and improvements:
-- Enhanced ProxyValue capabilities.
-- Improved GO-JS type conversions.
-- More examples and documentation.
-- Performance optimizations.
-- Node.js-like standard library.
+- QuickJS-NG 0.10.1 → 0.18.0, with the glue code moved to its API.
+- Strings returned from C (`String`, `JSONStringify`, atoms) are one block Go frees after reading: before, the C string stayed behind (and `JSONStringify` freed it before Go read it, which could garble its start).
+- Strings copied into C (`NewString`, `ParseJSON`, property names, code and file names to eval) and the eval options are freed after the call: before, they stayed behind.
+- `Context.NewStringHandle` returns a `*Handle` (C memory, freed with `Free`) instead of a `*Value`.
+- `SetProperty` frees the atom it makes; the setters' ownership is documented.
+- A second `FreeQJSRuntime` panics in Go instead of freeing the runtime twice in C.
+- CI: one Linux job for tests and one for lint, instead of 16; the Docker, release and coverage jobs of the original are gone.
 
 ## License
 
-MIT License - see [LICENSE](LICENSE) file.
-
-## Acknowledgments
-
-Built on the shoulders of giants:
-
-- **[QuickJS](https://bellard.org/quickjs/)** by Fabrice Bellard - The elegant JavaScript engine.
-- **[Wazero](https://wazero.io/)** - Pure Go WebAssembly runtime.
-- **[QuickJS-NG](https://github.com/quickjs-ng/quickjs)** - Maintained QuickJS fork.
-
----
-
-**Ready to run JavaScript safely in your Go apps?**
-
-```bash
-go get github.com/fastschema/qjs
-```
-
-**Questions? Ideas? Contributions?** We're here to help → [Start a discussion](https://github.com/fastschema/qjs/discussions)
+MIT, see [LICENSE](LICENSE) and [NOTICE](NOTICE). Built on [QuickJS-NG](https://github.com/quickjs-ng/quickjs), [QuickJS](https://bellard.org/quickjs/) by Fabrice Bellard, [wazero](https://wazero.io/), and the work of [fastschema/qjs](https://github.com/fastschema/qjs).

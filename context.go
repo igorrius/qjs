@@ -58,11 +58,11 @@ func (c *Context) NewProxyValue(v any) *Value {
 	return c.Call("QJS_NewProxyValue", c.Raw(), proxyID)
 }
 
-// NewStringHandle creates a Value from a string using runtime handle.
-func (c *Context) NewStringHandle(v string) *Value {
-	handle := c.runtime.NewStringHandle(v)
-
-	return c.NewValue(handle)
+// NewStringHandle copies v, NUL-terminated, into WASM memory. The caller
+// owns the copy and must Free the handle once the C call that reads it is
+// done.
+func (c *Context) NewStringHandle(v string) *Handle {
+	return c.runtime.NewStringHandle(v)
 }
 
 // NewBytes creates a Value from a byte slice.
@@ -200,6 +200,7 @@ func (c *Context) NewFloat64(v float64) *Value {
 // NewString creates a new JavaScript string value.
 func (c *Context) NewString(v string) *Value {
 	str := c.NewStringHandle(v)
+	defer str.Free()
 
 	return c.Call("QJS_NewString", c.Raw(), str.Raw())
 }

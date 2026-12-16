@@ -164,12 +164,11 @@ func main() {
 **Awaiting a promise**
 
 ```go
+// The runtime is used by one goroutine at a time (see Memory), so keep the
+// call and resolve its promise later on the goroutine that uses the runtime.
+var pending *qjs.This
 ctx.SetAsyncFunc("asyncFunction", func(this *qjs.This) {
-	go func() {
-		time.Sleep(100 * time.Millisecond)
-		result := this.Context().NewString("Async result from Go!")
-		this.Promise().Resolve(result)
-	}()
+	pending = this
 })
 
 result, err := ctx.Eval("test.js", qjs.Code(`
@@ -187,6 +186,9 @@ defer result.Free()
 
 mainFunc := result.GetPropertyStr("main")
 
+// Do the Go work (in another goroutine if you like), then resolve here.
+pending.Promise().Resolve(ctx.NewString("Async result from Go!"))
+
 // Wait for the promise to resolve
 val, err := mainFunc.Await()
 if err != nil {
@@ -200,7 +202,10 @@ log.Println("Awaited value:", val.String())
 **Top level await**
 
 ```go
-// asyncFunction is already defined above
+// asyncFunction must resolve while Eval runs: here it resolves at once
+ctx.SetAsyncFunc("asyncFunction", func(this *qjs.This) {
+	this.Promise().Resolve(this.Context().NewString("Async result from Go!"))
+})
 result, err := ctx.Eval("test.js", qjs.Code(`
 	async function main() {
 		const result = await asyncFunction();
@@ -587,6 +592,8 @@ A runtime's WebAssembly memory only grows, so anything left behind in it stays u
 - **Setters take ownership.** `SetProperty`, `SetPropertyStr` and `SetPropertyIndex` take the value, as QuickJS does: don't `Free` it afterwards (`Clone` it first to keep using it). `Map.Set`, `Set.Add` and `Array.Push` don't: free your value as usual.
 - **A Go function owns its arguments.** Each value in `this.Args()` is a reference of its own: `Free` it when done, or hand it to something that takes ownership. The library never frees them, because a function may keep them.
 - **Strings are the library's job.** Strings passed in (code, names, JSON) and read out (`String`, `JSONStringify`) are copied and freed by qjs itself.
+
+- **One goroutine at a time.** A `Runtime` and everything from it (contexts, values, promises) is not safe for concurrent use. Use it from one goroutine at a time, or take one runtime per goroutine from a `Pool`. Go work behind an async function can run in another goroutine, but it must not call into the runtime (`NewString`, `Promise().Resolve`, ...) while another goroutine is using it, `Await` included.
 
 `TestStringsDoNotLeak` runs 200 rounds of 32 KiB strings through every one of these paths and fails if the memory grows by more than 1 MiB.
 

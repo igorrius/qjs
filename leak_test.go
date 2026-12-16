@@ -1,6 +1,7 @@
 package qjs_test
 
 import (
+	"runtime"
 	"strings"
 	"testing"
 
@@ -74,4 +75,34 @@ func TestStringsDoNotLeak(t *testing.T) {
 
 	grown := int64(rt.Mem().Size()) - int64(before)
 	require.LessOrEqual(t, grown, int64(1<<20), "memory grew by %d bytes over 200 rounds (from %d)", grown, before)
+}
+
+// A closed Runtime must give back everything it took, wazero's own runtime
+// included: a service that loads and reloads scripts makes many of them.
+// Before Close closed the wazero runtime, each one left about 24 KiB.
+func TestClosedRuntimesDoNotLeak(t *testing.T) {
+	heap := func() uint64 {
+		runtime.GC()
+		runtime.GC()
+
+		var m runtime.MemStats
+		runtime.ReadMemStats(&m)
+
+		return m.HeapInuse
+	}
+
+	for range 5 {
+		must(qjs.New()).Close()
+	}
+
+	before := heap()
+
+	for range 100 {
+		rt, err := qjs.New()
+		require.NoError(t, err)
+		rt.Close()
+	}
+
+	grown := int64(heap()) - int64(before)
+	require.Less(t, grown, int64(512<<10), "100 closed runtimes left %d KiB", grown>>10)
 }

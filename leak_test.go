@@ -1,9 +1,11 @@
 package qjs_test
 
 import (
+	"context"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/igorrius/qjs"
 	"github.com/stretchr/testify/require"
@@ -105,4 +107,56 @@ func TestClosedRuntimesDoNotLeak(t *testing.T) {
 
 	grown := int64(heap()) - int64(before)
 	require.Less(t, grown, int64(512<<10), "100 closed runtimes left %d KiB", grown>>10)
+}
+
+// A runtime its context stopped (a script ran out of time) cannot free the
+// engine's heap any more, but Close must still give everything back, and
+// without a panic.
+func TestClosedStoppedRuntimesDoNotLeak(t *testing.T) {
+	heap := func() uint64 {
+		runtime.GC()
+		runtime.GC()
+
+		var m runtime.MemStats
+		runtime.ReadMemStats(&m)
+
+		return m.HeapInuse
+	}
+
+	run := func(t *testing.T, code string) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+
+		rt := must(qjs.New(qjs.Option{Context: ctx, CloseOnContextDone: true}))
+		rt.Context().SetFunc("host", func(this *qjs.This) (*qjs.Value, error) {
+			return this.Context().NewString("ok"), nil
+		})
+
+		if code == "" {
+			cancel()
+		} else {
+			defer time.AfterFunc(20*time.Millisecond, cancel).Stop()
+			require.Panics(t, func() { _, _ = rt.Eval("spin.js", qjs.Code(code)) })
+		}
+
+		require.NotPanics(t, rt.Close)
+		require.NotPanics(t, rt.Close, "closing twice")
+	}
+
+	for name, code := range map[string]string{"while a script runs": `for (;;) {}`, "between calls": ""} {
+		t.Run(name, func(t *testing.T) {
+			for range 5 {
+				run(t, code)
+			}
+
+			before := heap()
+
+			for range 50 {
+				run(t, code)
+			}
+
+			grown := int64(heap()) - int64(before)
+			require.Less(t, grown, int64(512<<10), "50 closed runtimes left %d KiB", grown>>10)
+		})
+	}
 }

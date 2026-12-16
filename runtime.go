@@ -54,7 +54,9 @@ func newWazeroRuntime(option Option) (wazero.Runtime, wazero.CompiledModule, err
 	compilationMutex.Lock()
 
 	if cachedRuntimeConfig != nil && cachedBytesHash == currentHash && !option.DisableBuildCache {
-		config := cachedRuntimeConfig
+		// The option is of this runtime, not of the one that filled the cache. The
+		// cache keeps the native code of both variants apart.
+		config := cachedRuntimeConfig.WithCloseOnContextDone(option.CloseOnContextDone)
 		compilationMutex.Unlock()
 
 		return compileQJSModule(option.Context, config, qjsBytes)
@@ -210,7 +212,8 @@ func (r *Runtime) String() string {
 	return fmt.Sprintf("QJSRuntime: %p", r)
 }
 
-// Close cleanly shuts down the runtime and frees all associated resources.
+// Close cleanly shuts down the runtime and frees all associated resources. It is
+// safe to call on a runtime that its context stopped, and more than once.
 func (r *Runtime) Close() {
 	if r == nil {
 		return
@@ -218,7 +221,7 @@ func (r *Runtime) Close() {
 
 	// Free QJS runtime handle
 	if r.handle != nil && !r.handle.IsFreed() {
-		r.FreeQJSRuntime()
+		r.freeEngine()
 		r.handle = nil
 	}
 
@@ -326,6 +329,25 @@ func (r *Runtime) NewStringHandle(v string) *Handle {
 	r.mem.MustWrite(uint32(ptr)+uint32(len(v)), []byte{0})
 
 	return NewHandle(r, ptr)
+}
+
+// freeEngine frees the QJS runtime for Close. Nothing can be called in a runtime
+// its context stopped, at any moment until the call returns; its heap then goes
+// with the WebAssembly memory. Any other failure panics.
+func (r *Runtime) freeEngine() {
+	defer func() {
+		if p := recover(); p != nil && !r.stopped() {
+			panic(p)
+		}
+	}()
+
+	r.FreeQJSRuntime()
+}
+
+// stopped reports whether the runtime's context has ended and, with
+// CloseOnContextDone, taken the module with it.
+func (r *Runtime) stopped() bool {
+	return r.module.IsClosed() || r.option.Context.Err() != nil
 }
 
 // initializeRuntime sets up the runtime components after module instantiation.

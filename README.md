@@ -593,6 +593,7 @@ A runtime's WebAssembly memory only grows, so anything left behind in it stays u
 - **A Go function owns its arguments.** Each value in `this.Args()` is a reference of its own: `Free` it when done, or hand it to something that takes ownership. The library never frees them, because a function may keep them.
 - **Strings are the library's job.** Strings passed in (code, names, JSON) and read out (`String`, `JSONStringify`) are copied and freed by qjs itself.
 
+- **Close every runtime, stopped ones too.** With `CloseOnContextDone`, a runtime whose context ends is stopped and cannot be used again; `Close` still frees it.
 - **One goroutine at a time.** A `Runtime` and everything from it (contexts, values, promises) is not safe for concurrent use. Use it from one goroutine at a time, or take one runtime per goroutine from a `Pool`. Go work behind an async function can run in another goroutine, but it must not call into the runtime (`NewString`, `Promise().Resolve`, ...) while another goroutine is using it, `Await` included.
 
 `TestStringsDoNotLeak` runs 200 rounds of 32 KiB strings through every one of these paths and fails if the memory grows by more than 1 MiB.

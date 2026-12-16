@@ -229,7 +229,7 @@ func TestRuntime(t *testing.T) {
 
 	t.Run("FreeHandleError", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
-		rt := must(qjs.New(qjs.Option{Context: ctx}))
+		rt := must(qjs.New(qjs.Option{Context: ctx, CloseOnContextDone: true}))
 		ptr := rt.Malloc(1024)
 		cancel() // Cancel context to simulate error
 		assert.Panics(t, func() {
@@ -628,4 +628,26 @@ func TestPoolCallGoFuncFromJs(t *testing.T) {
 	}
 
 	wg.Wait()
+}
+
+// Whether a runtime stops with its context is its own option: the runtimes made
+// before it, which share the compiled engine, must not decide that.
+func TestCloseOnContextDoneIsPerRuntime(t *testing.T) {
+	must(qjs.New()).Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	rt := must(qjs.New(qjs.Option{Context: ctx, CloseOnContextDone: true}))
+	defer rt.Close()
+
+	defer time.AfterFunc(50*time.Millisecond, cancel).Stop()
+
+	// The loop ends by itself after two seconds, so that a failure does not hang.
+	start := time.Now()
+
+	assert.Panics(t, func() {
+		_, _ = rt.Eval("spin.js", qjs.Code(`const end = Date.now() + 2000; while (Date.now() < end) {}`))
+	})
+	assert.Less(t, time.Since(start), time.Second)
 }

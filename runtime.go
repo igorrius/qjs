@@ -16,8 +16,9 @@ import (
 //go:embed qjs.wasm
 var wasmBytes []byte
 
+// The runtime config holds the compilation cache, so every runtime made from it
+// shares one copy of the engine's native code.
 var (
-	compiledQJSModule   wazero.CompiledModule
 	cachedRuntimeConfig wazero.RuntimeConfig
 	cachedBytesHash     uint64
 	compilationMutex    sync.Mutex
@@ -36,50 +37,71 @@ type Runtime struct {
 	registry *ProxyRegistry
 }
 
-func createGlobalCompiledModule(
-	ctx context.Context,
-	closeOnContextDone bool,
-	disableBuildCache bool,
-	cacheDir string,
-	quickjsWasmBytes ...[]byte,
-) (err error) {
-	// Protect global compilation state with mutex
-	compilationMutex.Lock()
-	defer compilationMutex.Unlock()
-
-	var qjsBytes []byte
-	if len(quickjsWasmBytes) > 0 && len(quickjsWasmBytes[0]) > 0 {
-		qjsBytes = quickjsWasmBytes[0]
-	} else {
+// newWazeroRuntime returns a new wazero runtime and the QuickJS module compiled in it.
+//
+// A wazero.CompiledModule belongs to the runtime that compiled it: function type
+// IDs are numbered per runtime, and since 1.12 wazero checks imports by them. So
+// each runtime compiles the module itself. Only the first one generates native
+// code, the others take it from the shared compilation cache.
+func newWazeroRuntime(option Option) (wazero.Runtime, wazero.CompiledModule, error) {
+	qjsBytes := option.QuickJSWasmBytes
+	if len(qjsBytes) == 0 {
 		qjsBytes = wasmBytes
 	}
 
-	// Calculate hash of the bytes to check if we need to recompile
 	currentHash := hashBytes(qjsBytes)
 
-	// Check if we need to compile or recompile
-	if compiledQJSModule == nil || cachedBytesHash != currentHash || disableBuildCache {
-		var cache wazero.CompilationCache
-		if cacheDir == "" {
-			cache = wazero.NewCompilationCache()
-		} else if cache, err = wazero.NewCompilationCacheWithDir(cacheDir); err != nil {
-			return fmt.Errorf("failed to create compilation cache with dir %s: %w", cacheDir, err)
-		}
+	compilationMutex.Lock()
 
-		cachedRuntimeConfig = wazero.
-			NewRuntimeConfig().
-			WithCompilationCache(cache).
-			WithCloseOnContextDone(closeOnContextDone)
-		wrt := wazero.NewRuntimeWithConfig(ctx, cachedRuntimeConfig)
+	if cachedRuntimeConfig != nil && cachedBytesHash == currentHash && !option.DisableBuildCache {
+		config := cachedRuntimeConfig
+		compilationMutex.Unlock()
 
-		if compiledQJSModule, err = wrt.CompileModule(ctx, qjsBytes); err != nil {
-			return fmt.Errorf("failed to compile qjs module: %w", err)
-		}
-
-		cachedBytesHash = currentHash
+		return compileQJSModule(option.Context, config, qjsBytes)
 	}
 
-	return nil
+	// Hold the lock while the native code is generated, so that runtimes created
+	// meanwhile wait for it instead of generating their own.
+	defer compilationMutex.Unlock()
+
+	cache := wazero.NewCompilationCache()
+
+	if option.CacheDir != "" {
+		var err error
+		if cache, err = wazero.NewCompilationCacheWithDir(option.CacheDir); err != nil {
+			return nil, nil, fmt.Errorf("failed to create compilation cache with dir %s: %w", option.CacheDir, err)
+		}
+	}
+
+	config := wazero.
+		NewRuntimeConfig().
+		WithCompilationCache(cache).
+		WithCloseOnContextDone(option.CloseOnContextDone)
+
+	wrt, module, err := compileQJSModule(option.Context, config, qjsBytes)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	cachedRuntimeConfig = config
+	cachedBytesHash = currentHash
+
+	return wrt, module, nil
+}
+
+func compileQJSModule(
+	ctx context.Context,
+	config wazero.RuntimeConfig,
+	qjsBytes []byte,
+) (wazero.Runtime, wazero.CompiledModule, error) {
+	wrt := wazero.NewRuntimeWithConfig(ctx, config)
+
+	module, err := wrt.CompileModule(ctx, qjsBytes)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to compile qjs module: %w", err)
+	}
+
+	return wrt, module, nil
 }
 
 // New creates a QuickJS runtime with optional configuration.
@@ -99,26 +121,17 @@ func New(options ...Option) (runtime *Runtime, err error) {
 		return nil, fmt.Errorf("failed to get runtime options: %w", err)
 	}
 
-	if err := createGlobalCompiledModule(
-		option.Context,
-		option.CloseOnContextDone,
-		option.DisableBuildCache,
-		option.CacheDir,
-		option.QuickJSWasmBytes,
-	); err != nil {
+	wrt, compiledModule, err := newWazeroRuntime(option)
+	if err != nil {
 		return nil, fmt.Errorf("failed to create global compiled module: %w", err)
 	}
 
 	runtime = &Runtime{
+		wrt:      wrt,
 		option:   option,
 		context:  &Context{Context: option.Context},
 		registry: proxyRegistry,
 	}
-
-	runtime.wrt = wazero.NewRuntimeWithConfig(
-		option.Context,
-		cachedRuntimeConfig,
-	)
 
 	if _, err := wsp1.Instantiate(option.Context, runtime.wrt); err != nil {
 		return nil, fmt.Errorf("failed to instantiate WASI: %w", err)
@@ -137,7 +150,7 @@ func New(options ...Option) (runtime *Runtime, err error) {
 		WithDirMount(runtime.option.CWD, "/")
 	if runtime.module, err = runtime.wrt.InstantiateModule(
 		option.Context,
-		compiledQJSModule,
+		compiledModule,
 		wazero.NewModuleConfig().
 			WithStartFunctions(option.StartFunctionName).
 			WithSysWalltime().

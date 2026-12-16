@@ -126,6 +126,15 @@ func New(options ...Option) (runtime *Runtime, err error) {
 		return nil, fmt.Errorf("failed to create global compiled module: %w", err)
 	}
 
+	// A runtime that fails to start (error or panic) must not keep its
+	// wazero runtime.
+	started := false
+	defer func() {
+		if !started {
+			_ = wrt.Close(context.Background())
+		}
+	}()
+
 	runtime = &Runtime{
 		wrt:      wrt,
 		option:   option,
@@ -164,6 +173,8 @@ func New(options ...Option) (runtime *Runtime, err error) {
 	}
 
 	runtime.initializeRuntime()
+
+	started = true
 
 	return runtime, nil
 }
@@ -225,6 +236,13 @@ func (r *Runtime) Close() {
 	if r.registry != nil {
 		r.registry.Clear()
 		r.registry = nil
+	}
+
+	// Close the wazero runtime: its host modules and this runtime's
+	// compiled copy of qjs.wasm live there.
+	if r.wrt != nil {
+		_ = r.wrt.Close(context.Background())
+		r.wrt = nil
 	}
 
 	// Clear function references

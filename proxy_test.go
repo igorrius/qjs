@@ -532,14 +532,16 @@ func TestAsyncFunctions(t *testing.T) {
 
 	t.Run("async_function_with_goroutine", func(t *testing.T) {
 		_, ctx := setupTestContext(t)
+		// A runtime is not safe for concurrent use: the goroutine touches it only
+		// after the test has stopped, and the test goes on only after the goroutine.
+		ready := make(chan struct{})
 		done := make(chan struct{})
 
 		ctx.SetAsyncFunc("testAsyncFunc", func(this *qjs.This) {
 			// Simulate async work and resolve with a value
 			go func() {
 				defer close(done)
-				// Simulate some delay
-				time.Sleep(10 * time.Millisecond)
+				<-ready
 				val := this.Context().NewString("async result")
 				this.Promise().Resolve(val)
 			}()
@@ -553,7 +555,9 @@ func TestAsyncFunctions(t *testing.T) {
 		promise := result.GetPropertyStr("promise")
 		assert.True(t, promise.IsPromise())
 
-		// Wait for the goroutine to complete before awaiting the promise
+		// Let the goroutine resolve the promise before awaiting it
+		close(ready)
+
 		select {
 		case <-done:
 		case <-time.After(1 * time.Second):

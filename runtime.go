@@ -118,10 +118,7 @@ func New(options ...Option) (runtime *Runtime, err error) {
 
 	proxyRegistry := NewProxyRegistry()
 
-	option, err := getRuntimeOption(proxyRegistry, options...)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get runtime options: %w", err)
-	}
+	option := getRuntimeOption(proxyRegistry, options...)
 
 	wrt, compiledModule, err := newWazeroRuntime(option)
 	if err != nil {
@@ -156,9 +153,11 @@ func New(options ...Option) (runtime *Runtime, err error) {
 		return nil, fmt.Errorf("failed to setup host module: %w", err)
 	}
 
-	fsConfig := wazero.
-		NewFSConfig().
-		WithDirMount(runtime.option.CWD, "/")
+	fsConfig := wazero.NewFSConfig()
+	if runtime.option.CWD != "" {
+		fsConfig = fsConfig.WithDirMount(runtime.option.CWD, "/")
+	}
+
 	if runtime.module, err = runtime.wrt.InstantiateModule(
 		option.Context,
 		compiledModule,

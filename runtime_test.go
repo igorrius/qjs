@@ -14,7 +14,7 @@ import (
 )
 
 func testConcurrentRuntimeExecution(t *testing.T, threadID int) {
-	rt, err := qjs.New()
+	rt, err := qjs.New(qjs.Option{CWD: must(os.Getwd())})
 	require.NoError(t, err)
 	defer rt.Close()
 
@@ -170,7 +170,7 @@ func TestRuntime(t *testing.T) {
 	})
 
 	t.Run("FreeQJSRuntimePanicOnDuplicateFree", func(t *testing.T) {
-		rt := must(qjs.New())
+		rt := must(qjs.New(qjs.Option{CWD: must(os.Getwd())}))
 		rt.FreeQJSRuntime()
 
 		assert.Panics(t, func() {
@@ -238,7 +238,7 @@ func TestRuntime(t *testing.T) {
 	})
 
 	t.Run("CustomQuickJSWasmBytesGlobalCache", func(t *testing.T) {
-		rt1, err := qjs.New()
+		rt1, err := qjs.New(qjs.Option{CWD: must(os.Getwd())})
 		require.NoError(t, err, "Normal runtime creation should succeed")
 		defer rt1.Close()
 
@@ -252,7 +252,7 @@ func TestRuntime(t *testing.T) {
 		_, err = qjs.New(qjs.Option{QuickJSWasmBytes: invalidBytes})
 		assert.Error(t, err, "Creating runtime with invalid QuickJSWasmBytes should return error")
 
-		rt2, err := qjs.New()
+		rt2, err := qjs.New(qjs.Option{CWD: must(os.Getwd())})
 		require.NoError(t, err, "Normal runtime creation should still work after invalid attempt")
 		defer rt2.Close()
 	})
@@ -633,7 +633,7 @@ func TestPoolCallGoFuncFromJs(t *testing.T) {
 // Whether a runtime stops with its context is its own option: the runtimes made
 // before it, which share the compiled engine, must not decide that.
 func TestCloseOnContextDoneIsPerRuntime(t *testing.T) {
-	must(qjs.New()).Close()
+	must(qjs.New(qjs.Option{CWD: must(os.Getwd())})).Close()
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

@@ -15,7 +15,7 @@ import (
 )
 
 func setupTestContext(_ *testing.T) (*qjs.Runtime, *qjs.Context) {
-	runtime := must(qjs.New())
+	runtime := must(qjs.New(qjs.Option{CWD: must(os.Getwd())}))
 	ctx := runtime.Context()
 	// t.Cleanup(runtime.Close)
 	return runtime, ctx
@@ -213,7 +213,7 @@ func genModeGlobalTests(t *testing.T) []modeGlobalTest {
 func runModeGlobalTests(t *testing.T, tests []modeGlobalTest, isScript bool) {
 	for _, test := range tests {
 		t.Run(test.file, func(t *testing.T) {
-			runtime := must(qjs.New(qjs.Option{MaxStackSize: 512 * 1024}))
+			runtime := must(qjs.New(qjs.Option{CWD: must(os.Getwd()), MaxStackSize: 512 * 1024}))
 			defer runtime.Close()
 			var val *qjs.Value
 			var err error
@@ -309,7 +309,7 @@ func genModeModuleTests(t *testing.T) []modeModuleTest {
 func runModeModuleTests(t *testing.T, tests []modeModuleTest, isScript bool) {
 	for _, test := range tests {
 		t.Run(test.moduleDir, func(t *testing.T) {
-			runtime := must(qjs.New())
+			runtime := must(qjs.New(qjs.Option{CWD: must(os.Getwd())}))
 			defer runtime.Close()
 
 			if !isScript {

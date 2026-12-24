@@ -7,7 +7,7 @@
 qjs runs JavaScript in Go programs with [QuickJS-NG](https://github.com/quickjs-ng/quickjs), compiled to WebAssembly and run by [wazero](https://wazero.io/). Programs that use it need no C compiler and no cgo: the engine ships as `qjs.wasm`, embedded in the Go package.
 
 - **Current QuickJS-NG.** The engine is QuickJS-NG **v0.18.0**. Every week a job checks for a new release, builds and tests it, and opens a PR with it.
-- **A sandbox with a hard edge.** Scripts run in their own WebAssembly memory, with no file system, network or process unless the host hands one over, and with memory, stack and time limits.
+- **A sandbox with a hard edge.** Scripts run in their own WebAssembly memory, with no file system (unless you set `Option.CWD`), network or process, and with memory, stack and time limits.
 - **No leaks across the boundary.** Every string that crosses between Go and JavaScript is freed on the side that made it; a test holds that line (see [Memory](#memory)).
 - **The binary is what the sources build.** `qjs.wasm` is reproducible byte for byte, and CI rebuilds it and compares on every change to it or its sources.
 
@@ -623,6 +623,7 @@ make test
 - Strings returned from C (`String`, `JSONStringify`, atoms) are one block Go frees after reading: before, the C string stayed behind (and `JSONStringify` freed it before Go read it, which could garble its start).
 - Strings copied into C (`NewString`, `ParseJSON`, property names, code and file names to eval) and the eval options are freed after the call: before, they stayed behind.
 - `Context.NewStringHandle` returns a `*Handle` (C memory, freed with `Free`) instead of a `*Value`.
+- No file system by default: `Option.CWD` is mounted only when it is set. Before, an empty `CWD` mounted the process's working directory, which scripts could read and write.
 - `SetProperty` frees the atom it makes; the setters' ownership is documented.
 - A second `FreeQJSRuntime` panics in Go instead of freeing the runtime twice in C.
 - CI: one Linux job for tests and one for lint, instead of 16; the Docker, release and coverage jobs of the original are gone.

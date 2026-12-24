@@ -2,7 +2,6 @@ package qjs
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"os"
 )
@@ -31,6 +30,9 @@ const (
 )
 
 type Option struct {
+	// CWD is the host directory mounted as / in the runtime: scripts can read
+	// and write everything in it. Empty (the default) mounts nothing, so scripts
+	// have no file system and cannot import modules from files.
 	CWD               string
 	StartFunctionName string
 	Context           context.Context
@@ -210,17 +212,9 @@ func (o *EvalOption) Free() {
 	o.optionValue.Free()
 }
 
-func getRuntimeOption(registry *ProxyRegistry, options ...Option) (option Option, err error) {
-	if len(options) == 0 {
-		option = Option{}
-	} else {
+func getRuntimeOption(registry *ProxyRegistry, options ...Option) (option Option) {
+	if len(options) > 0 {
 		option = options[0]
-	}
-
-	if option.CWD == "" {
-		if option.CWD, err = os.Getwd(); err != nil {
-			return Option{}, fmt.Errorf("cannot get current working directory: %w", err)
-		}
 	}
 
 	if option.Context == nil {
@@ -239,5 +233,5 @@ func getRuntimeOption(registry *ProxyRegistry, options ...Option) (option Option
 		option.Stderr = os.Stderr
 	}
 
-	return option, nil
+	return option
 }

@@ -23,46 +23,46 @@ func TestEvalOptions(t *testing.T) {
 	})
 
 	t.Run("CWDOption", func(t *testing.T) {
-		// Store original working directory to restore later
-		originalCwd, err := os.Getwd()
-		require.NoError(t, err)
+		readAndWrite := func(t *testing.T, opts ...qjs.Option) string {
+			t.Helper()
 
-		t.Cleanup(func() {
-			_ = os.Chdir(originalCwd)
+			runtime := must(qjs.New(opts...))
+			defer runtime.Close()
+
+			val, err := runtime.Eval("files.js", qjs.Code(`
+				const out = std.open("/written.txt", "w");
+				if (out) { out.puts("from the script"); out.close(); }
+				String([std.loadFile("/data.txt"), std.loadFile("data.txt"), Boolean(out)]);
+			`))
+			require.NoError(t, err)
+			defer val.Free()
+
+			return val.String()
+		}
+
+		dir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "data.txt"), []byte("secret"), 0o600))
+		t.Chdir(dir)
+
+		t.Run("no_files_by_default", func(t *testing.T) {
+			assert.Equal(t, ",,false", readAndWrite(t))
+			assert.Equal(t, ",,false", readAndWrite(t, qjs.Option{}))
+			assert.NoFileExists(t, filepath.Join(dir, "written.txt"))
 		})
 
-		t.Run("default_cwd_from_os_getwd", func(t *testing.T) {
-			runtime, err := qjs.New()
-			require.NoError(t, err)
-			runtime.Close()
+		t.Run("no_file_imports_by_default", func(t *testing.T) {
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "mod.js"), []byte("export default 1"), 0o600))
+
+			runtime := must(qjs.New())
+			defer runtime.Close()
+
+			_, err := runtime.Eval("main.js", qjs.Code(`import m from "./mod.js"; export default m`), qjs.TypeModule())
+			require.Error(t, err)
 		})
 
-		t.Run("explicit_cwd_provided", func(t *testing.T) {
-			tempDir := t.TempDir()
-			runtime, err := qjs.New(qjs.Option{CWD: tempDir})
-			require.NoError(t, err)
-			runtime.Close()
-		})
-
-		t.Run("deleted_working_directory", func(t *testing.T) {
-			// Create a temporary directory and change to it
-			tempDir := t.TempDir()
-			subDir := filepath.Join(tempDir, "workdir")
-			err := os.Mkdir(subDir, 0755)
-			require.NoError(t, err, "Failed to create subdirectory")
-
-			// Change to the subdirectory
-			err = os.Chdir(subDir)
-			require.NoError(t, err)
-
-			// Remove the current working directory while we're in it
-			err = os.RemoveAll(subDir)
-			require.NoError(t, err)
-
-			_, err = qjs.New()
-			_ = os.Chdir(originalCwd)
-			assert.Error(t, err)
-			assert.Contains(t, err.Error(), "failed to get runtime options")
+		t.Run("explicit_cwd_is_mounted", func(t *testing.T) {
+			assert.Equal(t, "secret,secret,true", readAndWrite(t, qjs.Option{CWD: dir}))
+			assert.FileExists(t, filepath.Join(dir, "written.txt"))
 		})
 	})
 
